@@ -70,5 +70,5 @@ HUB=C... OPERATOR_SECRET=S... node indexer.mjs --from-ledger <n> --loop
 - Credits are one transaction each, posted one after another. There is no TTL extension, so long-idle entries may need restoring.
 - Only deposits that carry a mux id are credited. Plain transfers to the hub address are left unattributed (the indexer reports them).
 - Event history on RPC is limited (about a week), so the indexer must run regularly or start from a known ledger.
-- Operator rotation and the token allowlist are unit-tested but not shown in the testnet demo. The allowlist is fixed at deploy time, and there is no pausing or fee logic.
+- Operator rotation and the token allowlist are unit-tested but not shown in the testnet demo. The allowlist is fixed at deploy time, so a deposit of an unlisted token can never be credited or recovered, and there is no pausing or fee logic.
 - Unaudited. Testnet only. The demo and the indexer have only been tested with the native XLM token contract. The hub contract itself is token-agnostic (SEP-41); non-native tokens emit a three-topic transfer event, which the indexer's filter includes but which has not been tested.

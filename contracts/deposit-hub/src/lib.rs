@@ -212,7 +212,7 @@ impl DepositHub {
             .unwrap_or(0)
     }
 
-    /// What the hub actually holds. `held >= owed` always.
+    /// What the hub actually holds. `held >= owed` at credit time (a token that claws back or takes fees can break it later).
     pub fn held(env: Env, token: Address) -> i128 {
         token::Client::new(&env, &token).balance(&env.current_contract_address())
     }
