@@ -56,40 +56,61 @@ export async function view(kp, contract, fn, args) {
   return scValToNative(sim.result.retval);
 }
 
+/** Ledger sequence encoded in an RPC event cursor (the first part is a TOID: ledger << 32). */
+const cursorLedger = (c) => Number(BigInt(String(c).split('-')[0]) >> 32n);
+
+async function getEventsRetry(req, tries = 4) {
+  for (let i = 0; ; i++) {
+    try { return await server.getEvents(req); } catch (e) {
+      if (i >= tries - 1) throw e;
+      await sleep(1000 * 2 ** i);
+    }
+  }
+}
+
 /**
  * Find token transfers that were sent to a muxed deposit address of `hubId`.
- * A transfer to W(hub, id) is emitted as topics [transfer, from, hub, asset]
- * with data {amount, to_muxed_id}. Plain transfers (no mux id) carry no
- * attribution and are returned in `unattributed` instead.
+ * A transfer to W(hub, id) is emitted with topics [transfer, from, hub(, asset)]
+ * (the asset topic only exists on the native/Stellar Asset Contract) and data
+ * {amount, to_muxed_id}. Plain transfers (no mux id) carry no attribution and
+ * are returned in `unattributed`. Malformed events from any contract are
+ * skipped and counted in `malformed`, never thrown.
+ *
+ * RPC scans a bounded window of ledgers per request and returns a cursor even
+ * when it finds nothing, so we always adopt the returned cursor and keep going
+ * until it reaches the latest ledger.
  */
 export async function scanDeposits(hubId, startLedger, cursor) {
   const hubTopic = Address.fromString(hubId).toScVal().toXDR('base64');
-  const filters = [{ type: 'contract', topics: [['*', '*', hubTopic, '*']] }];
-  const out = { deposits: [], unattributed: [], cursor, latestLedger: startLedger };
-  for (;;) {
-    const req = cursor
-      ? { cursor, limit: 200, filters }
-      : { startLedger, limit: 200, filters };
-    const page = await server.getEvents(req);
+  const filters = [{ type: 'contract', topics: [['*', '*', hubTopic, '*'], ['*', '*', hubTopic]] }];
+  const out = { deposits: [], unattributed: [], malformed: 0, cursor, latestLedger: startLedger };
+  for (let guard = 0; guard < 10000; guard++) {
+    const req = cursor ? { cursor, limit: 200, filters } : { startLedger, limit: 200, filters };
+    const page = await getEventsRetry(req);
     out.latestLedger = page.latestLedger;
     for (const e of page.events) {
-      const topics = e.topic.map(scValToNative);
-      if (topics[0] !== 'transfer' || topics[2] !== hubId) continue;
-      const data = scValToNative(e.value);
-      const token = e.contractId.toString();
-      if (data && typeof data === 'object' && data.to_muxed_id !== undefined && data.to_muxed_id !== null) {
-        out.deposits.push({
-          eventId: e.id, txHash: e.txHash, token, from: topics[1],
-          amount: BigInt(data.amount), muxId: BigInt(data.to_muxed_id),
-        });
-      } else {
-        out.unattributed.push({ eventId: e.id, token, from: topics[1], amount: BigInt(data?.amount ?? data) });
+      try {
+        const topics = e.topic.map(scValToNative);
+        if (topics[0] !== 'transfer' || topics[2] !== hubId) continue;
+        const data = scValToNative(e.value);
+        const token = e.contractId.toString();
+        const muxed = data && typeof data === 'object' ? data.to_muxed_id : undefined;
+        const amount = BigInt(data && typeof data === 'object' ? data.amount : data);
+        if (amount <= 0n) throw new Error('non-positive amount');
+        if (muxed !== undefined && muxed !== null) {
+          out.deposits.push({ eventId: e.id, txHash: e.txHash, token, from: topics[1], amount, muxId: BigInt(muxed) });
+        } else {
+          out.unattributed.push({ eventId: e.id, token, from: topics[1], amount });
+        }
+      } catch {
+        out.malformed++;
       }
     }
-    if (!page.events.length) break;
-    out.cursor = page.cursor;
-    cursor = page.cursor;
-    if (page.events.length < 200) break;
+    const next = page.cursor;
+    if (!next || next === cursor) break;
+    out.cursor = cursor = next;
+    // done once the cursor has caught up with the chain tip and the page was not full
+    if (cursorLedger(next) >= page.latestLedger && page.events.length < 200) break;
   }
   return out;
 }

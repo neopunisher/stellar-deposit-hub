@@ -6,7 +6,7 @@ Protocol 30 ("Bell") added **muxed contract addresses** (`W...`): a contract id 
 
 - **One balance entry** holds everyone's funds. No sweeping.
 - **Users register an id** and get the deposit address `W(hub, id)`. Anyone can pay it with a normal token transfer (verified here with the JS SDK; wallet UI support for `W...` addresses was not checked).
-- **An operator indexer** reads the token events and posts them to the contract. The contract keeps the operator honest: each event can be credited once, and total credits can never exceed what the hub really holds.
+- **An operator indexer** reads the token events and posts them to the contract. The contract limits what the operator can do: a repeated reference id is rejected, and total credits can never exceed what the hub really holds. It cannot check that a deposit was credited to the right user (see limits).
 - **Users withdraw** their own credited balance, authorized by their own key.
 
 Built for Stellar Hacks: Full Orbit ("One contract, a million deposit addresses" prompt).
@@ -19,7 +19,7 @@ Exchanges, payroll and invoicing apps, wallets with custodial sub-accounts, and 
 
 - `contracts/deposit-hub`: `register`, `credit` (operator), `withdraw` (owner), views `balance`, `owner`, `owed`, `held`. 8 unit tests.
 - `demo/lib.mjs`: builds `W...` addresses and scans token events sent to a hub (`getEvents` with a topic filter).
-- `demo/indexer.mjs`: credits new deposits (one-shot or `--loop`), resumes from a cursor file.
+- `demo/indexer.mjs`: credits new deposits (one-shot or `--loop`), resumes from a per-hub cursor file, and only moves the cursor forward once every deposit in the scan was credited or permanently rejected, so a failed credit is retried. Malformed events from other contracts are skipped, and an optional `TOKENS` allowlist limits which tokens it credits.
 - `demo/demo.mjs`: end-to-end run on testnet.
 
 ### Testnet proof (run of 2026-12-21)
@@ -62,8 +62,11 @@ HUB=C... OPERATOR_SECRET=S... node indexer.mjs --from-ledger <n> --loop
 
 ## Honest limits
 
-- **The operator is trusted for attribution.** Token events are not readable by contracts, so someone must report which id a deposit was for. The contract bounds the damage (each event once, never more than held) but cannot prove which user a deposit belongs to. A misbehaving operator could credit user A with user B's deposit.
+- **The operator is trusted for attribution.** Token events are not readable by contracts, so someone must report which id a deposit was for. The contract bounds the damage (total credits never exceed holdings) but cannot prove which user a deposit belongs to. The reference id that prevents double-crediting is chosen by the operator, so a hostile operator could credit any not-yet-credited deposit to an id of its own and withdraw it, or credit user A with user B's deposit.
+- Funds that arrive without a mux id, or for an id nobody registered, sit unattributed with no recovery path. Ids are sequential, so a deposit to a not-yet-registered id could later be credited to whoever registers it.
+- A token that can claw back or take fees can leave the hub holding less than it owes, which would block further credits.
+- Credits are one transaction each, posted one after another. There is no TTL extension, so long-idle entries may need restoring.
 - Only deposits that carry a mux id are credited. Plain transfers to the hub address are left unattributed (the indexer reports them).
 - Event history on RPC is limited (about a week), so the indexer must run regularly or start from a known ledger.
 - No operator rotation, pausing or fees yet.
-- Unaudited. Testnet only. Demo uses XLM; any SEP-41 token works the same way.
+- Unaudited. Testnet only. The demo and the indexer have only been tested with the native XLM token contract. The hub contract itself is token-agnostic (SEP-41); non-native tokens emit a three-topic transfer event, which the indexer's filter includes but which has not been tested.

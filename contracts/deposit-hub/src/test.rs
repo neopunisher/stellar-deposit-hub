@@ -125,16 +125,23 @@ fn users_are_isolated() {
 }
 
 #[test]
-#[should_panic]
-fn withdraw_needs_owner_auth() {
-    let env = Env::default();
-    let operator = Address::generate(&env);
-    let hub_addr = env.register(DepositHub, (operator,));
-    let hub = DepositHubClient::new(&env, &hub_addr);
-    let alice = Address::generate(&env);
-    env.mock_all_auths();
-    let id = hub.register(&alice);
-    env.set_auths(&[]); // drop mocked auths: nobody has authorized anything now
-    let token = Address::generate(&env);
-    hub.withdraw(&id, &token, &1, &alice);
+fn withdraw_and_credit_need_the_right_signatures() {
+    let t = setup();
+    let id = t.hub.register(&t.alice);
+    t.sac.mint(&t.hub_addr, &1_000);
+    t.hub.credit(&id, &t.token, &500, &r(&t.env, 1));
+    let dest = Address::generate(&t.env);
+
+    // Drop every mocked authorization: nobody has signed anything now.
+    t.env.set_auths(&[]);
+    assert!(t.hub.try_withdraw(&id, &t.token, &100, &dest).is_err());
+    assert!(t.hub.try_credit(&id, &t.token, &100, &r(&t.env, 2)).is_err());
+    assert!(t.hub.try_register(&dest).is_err());
+    assert_eq!(t.hub.balance(&id, &t.token), 500);
+    assert_eq!(t.tok.balance(&dest), 0);
+
+    // With the owner's authorization the same withdrawal works.
+    t.env.mock_all_auths();
+    t.hub.withdraw(&id, &t.token, &100, &dest);
+    assert_eq!(t.tok.balance(&dest), 100);
 }

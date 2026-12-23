@@ -8,8 +8,8 @@
 //! sit in a single balance entry and never need sweeping.
 //!
 //! The token event is visible off-chain only, so an operator (the indexer in
-//! `indexer/`) posts credits here. The contract keeps that operator honest:
-//! each event can be credited once, and total credits can never exceed the
+//! `demo/`) posts credits here. The contract limits that operator: a
+//! reference id can be used once, and total credits can never exceed the
 //! tokens the hub really holds.
 
 use soroban_sdk::{
