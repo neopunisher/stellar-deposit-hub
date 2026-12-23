@@ -5,7 +5,7 @@
  },
  {
   "frame": "02-what.png",
-  "text": "Protocol 30 added muxed contract addresses, a contract id plus a sixty-four-bit number. Anyone can pay a user's address with a normal token transfer, and the funds land on the hub itself, so there is nothing to sweep. An indexer reads the transfer events and credits each user on the contract. The contract accepts each event once, and never credits more than it actually holds."
+  "text": "Protocol 30 added muxed contract addresses, a contract id plus a sixty-four-bit number. Anyone can pay a user's address with a normal token transfer, and the funds land on the hub itself, so there is nothing to sweep. An indexer reads the transfer events and credits each user on the contract. The contract rejects a reused reference id, and never credits more than it actually holds."
  },
  {
   "frame": "03-tests.png",
@@ -17,7 +17,7 @@
  },
  {
   "frame": "05-limits.png",
-  "text": "The honest limit is trust. Contracts can't read token events, so an operator has to report which user a deposit was for. The contract bounds the damage, but it can't prove attribution. It's unaudited and testnet only."
+  "text": "The honest limit is trust. Contracts can't read token events, so an operator has to report which user a deposit was for. The contract caps the damage, but it can't prove attribution, and a hostile operator could misdirect deposits. It's only been tested with the native token, it's unaudited, and testnet only."
  },
  {
   "frame": "06-end.png",
