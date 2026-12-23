@@ -1,0 +1,140 @@
+#![cfg(test)]
+use super::*;
+use soroban_sdk::{
+    testutils::Address as _,
+    token::{StellarAssetClient, TokenClient},
+    Address, BytesN, Env,
+};
+
+struct T {
+    env: Env,
+    hub: DepositHubClient<'static>,
+    hub_addr: Address,
+    token: Address,
+    sac: StellarAssetClient<'static>,
+    tok: TokenClient<'static>,
+    alice: Address,
+}
+
+fn setup() -> T {
+    let env = Env::default();
+    env.mock_all_auths();
+    let operator = Address::generate(&env);
+    let issuer = Address::generate(&env);
+    let sac_contract = env.register_stellar_asset_contract_v2(issuer);
+    let token = sac_contract.address();
+    let hub_addr = env.register(DepositHub, (operator,));
+    let hub = DepositHubClient::new(&env, &hub_addr);
+    let sac = StellarAssetClient::new(&env, &token);
+    let tok = TokenClient::new(&env, &token);
+    let alice = Address::generate(&env);
+    T { env, hub, hub_addr, token, sac, tok, alice }
+}
+
+fn r(env: &Env, n: u8) -> BytesN<32> {
+    BytesN::from_array(env, &[n; 32])
+}
+
+#[test]
+fn register_assigns_sequential_ids() {
+    let t = setup();
+    let bob = Address::generate(&t.env);
+    assert_eq!(t.hub.register(&t.alice), 1);
+    assert_eq!(t.hub.register(&bob), 2);
+    assert_eq!(t.hub.owner(&2), Some(bob));
+    assert_eq!(t.hub.owner(&9), None);
+}
+
+#[test]
+fn credit_then_withdraw() {
+    let t = setup();
+    let id = t.hub.register(&t.alice);
+    t.sac.mint(&t.hub_addr, &1_000); // deposit lands on the hub's single balance
+    t.hub.credit(&id, &t.token, &1_000, &r(&t.env, 1));
+    assert_eq!(t.hub.balance(&id, &t.token), 1_000);
+    assert_eq!(t.hub.owed(&t.token), 1_000);
+    let dest = Address::generate(&t.env);
+    t.hub.withdraw(&id, &t.token, &400, &dest);
+    assert_eq!(t.tok.balance(&dest), 400);
+    assert_eq!(t.hub.balance(&id, &t.token), 600);
+    assert_eq!(t.hub.owed(&t.token), 600);
+    assert_eq!(t.hub.held(&t.token), 600);
+}
+
+#[test]
+fn same_event_cannot_be_credited_twice() {
+    let t = setup();
+    let id = t.hub.register(&t.alice);
+    t.sac.mint(&t.hub_addr, &1_000);
+    t.hub.credit(&id, &t.token, &100, &r(&t.env, 1));
+    assert_eq!(
+        t.hub.try_credit(&id, &t.token, &100, &r(&t.env, 1)),
+        Err(Ok(Error::AlreadyCredited))
+    );
+}
+
+#[test]
+fn cannot_credit_more_than_held() {
+    let t = setup();
+    let id = t.hub.register(&t.alice);
+    t.sac.mint(&t.hub_addr, &500);
+    t.hub.credit(&id, &t.token, &300, &r(&t.env, 1));
+    assert_eq!(
+        t.hub.try_credit(&id, &t.token, &300, &r(&t.env, 2)),
+        Err(Ok(Error::NotBacked))
+    );
+}
+
+#[test]
+fn unknown_id_and_bad_amount_rejected() {
+    let t = setup();
+    t.sac.mint(&t.hub_addr, &500);
+    assert_eq!(t.hub.try_credit(&7, &t.token, &1, &r(&t.env, 1)), Err(Ok(Error::UnknownId)));
+    let id = t.hub.register(&t.alice);
+    assert_eq!(t.hub.try_credit(&id, &t.token, &0, &r(&t.env, 1)), Err(Ok(Error::BadAmount)));
+}
+
+#[test]
+fn cannot_withdraw_more_than_balance() {
+    let t = setup();
+    let id = t.hub.register(&t.alice);
+    t.sac.mint(&t.hub_addr, &1_000);
+    t.hub.credit(&id, &t.token, &100, &r(&t.env, 1));
+    let dest = Address::generate(&t.env);
+    assert_eq!(
+        t.hub.try_withdraw(&id, &t.token, &101, &dest),
+        Err(Ok(Error::InsufficientBalance))
+    );
+}
+
+#[test]
+fn users_are_isolated() {
+    let t = setup();
+    let bob = Address::generate(&t.env);
+    let a = t.hub.register(&t.alice);
+    let b = t.hub.register(&bob);
+    t.sac.mint(&t.hub_addr, &1_000);
+    t.hub.credit(&a, &t.token, &700, &r(&t.env, 1));
+    t.hub.credit(&b, &t.token, &300, &r(&t.env, 2));
+    let dest = Address::generate(&t.env);
+    assert_eq!(
+        t.hub.try_withdraw(&b, &t.token, &400, &dest),
+        Err(Ok(Error::InsufficientBalance))
+    );
+    assert_eq!(t.hub.balance(&a, &t.token), 700);
+}
+
+#[test]
+#[should_panic]
+fn withdraw_needs_owner_auth() {
+    let env = Env::default();
+    let operator = Address::generate(&env);
+    let hub_addr = env.register(DepositHub, (operator,));
+    let hub = DepositHubClient::new(&env, &hub_addr);
+    let alice = Address::generate(&env);
+    env.mock_all_auths();
+    let id = hub.register(&alice);
+    env.set_auths(&[]); // drop mocked auths: nobody has authorized anything now
+    let token = Address::generate(&env);
+    hub.withdraw(&id, &token, &1, &alice);
+}

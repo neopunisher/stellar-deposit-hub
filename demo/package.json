@@ -1,0 +1,9 @@
+{
+  "name": "deposit-hub-demo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "demo": "node demo.mjs", "indexer": "node indexer.mjs" },
+  "dependencies": { "@stellar/stellar-sdk": "^17.4.0" },
+  "engines": { "node": ">=22.12" }
+}
