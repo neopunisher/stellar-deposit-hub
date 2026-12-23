@@ -11,6 +11,8 @@ Protocol 30 ("Bell") added **muxed contract addresses** (`W...`): a contract id 
 
 Built for Stellar Hacks: Full Orbit ("One contract, a million deposit addresses" prompt).
 
+**Why Stellar:** muxed contract addresses are a Protocol 30 feature, so a plain token transfer can carry a per-user id into a single contract balance.
+
 ## Who it is for
 
 Exchanges, payroll and invoicing apps, wallets with custodial sub-accounts, and anyone who needs per-user or per-invoice deposit addresses at scale.

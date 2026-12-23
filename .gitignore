@@ -1,3 +1,4 @@
 target/
 node_modules/
 .indexer-cursor
+contracts/*/test_snapshots/
