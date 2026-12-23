@@ -1,0 +1,26 @@
+[
+ {
+  "frame": "01-title.png",
+  "text": "This is the Muxed Deposit Hub, another entry for Stellar Hacks: Full Orbit. It gives every user their own deposit address, with one contract and one balance."
+ },
+ {
+  "frame": "02-what.png",
+  "text": "Protocol 30 added muxed contract addresses, a contract id plus a sixty-four-bit number. Anyone can pay a user's address with a normal token transfer, and the funds land on the hub itself, so there is nothing to sweep. An indexer reads the transfer events and credits each user on the contract. The contract accepts each event once, and never credits more than it actually holds."
+ },
+ {
+  "frame": "03-tests.png",
+  "text": "These are the eight contract tests: duplicate credits, over-crediting, unknown users, and withdrawals that need the owner's signature."
+ },
+ {
+  "frame": "04-testnet-run.png",
+  "text": "Here's the real testnet run. Two users register and get their own addresses. A payer sends thirty, twelve and five lumens to them. The hub holds forty-seven in a single balance, the indexer credits the right users, a second scan is rejected as already credited, and another user can't withdraw someone else's money."
+ },
+ {
+  "frame": "05-limits.png",
+  "text": "The honest limit is trust. Contracts can't read token events, so an operator has to report which user a deposit was for. The contract bounds the damage, but it can't prove attribution. It's unaudited and testnet only."
+ },
+ {
+  "frame": "06-end.png",
+  "text": "The contract, the indexer and the demo are in the repo. Thanks for watching."
+ }
+]
