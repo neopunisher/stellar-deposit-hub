@@ -9,12 +9,13 @@
 //!
 //! The token event is visible off-chain only, so an operator (the indexer in
 //! `demo/`) posts credits here. The contract limits that operator: a
-//! reference id can be used once, and total credits can never exceed the
-//! tokens the hub really holds.
+//! reference id can be used once, only tokens fixed at deploy time can be
+//! credited, and total credits can never exceed the tokens the hub really
+//! holds. The operator role can be handed over with `rotate_operator`.
 
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, token, Address, BytesN,
-    Env,
+    Env, Vec,
 };
 
 #[contracterror]
@@ -26,12 +27,14 @@ pub enum Error {
     NotBacked = 3,
     InsufficientBalance = 4,
     BadAmount = 5,
+    TokenNotAllowed = 6,
 }
 
 #[contracttype]
 #[derive(Clone)]
 enum Key {
     Operator,
+    Tokens,
     NextId,
     Owner(u64),
     Bal(u64, Address),
@@ -69,9 +72,28 @@ pub struct DepositHub;
 
 #[contractimpl]
 impl DepositHub {
-    pub fn __constructor(env: Env, operator: Address) {
+    /// `tokens` is the fixed list of token contracts the hub will credit.
+    pub fn __constructor(env: Env, operator: Address, tokens: Vec<Address>) {
         env.storage().instance().set(&Key::Operator, &operator);
+        env.storage().instance().set(&Key::Tokens, &tokens);
         env.storage().instance().set(&Key::NextId, &1u64);
+    }
+
+    /// Hand the operator role to a new address. Both the current and the new
+    /// operator must sign, so a mistyped address cannot lock the hub.
+    pub fn rotate_operator(env: Env, new_operator: Address) {
+        let operator: Address = env.storage().instance().get(&Key::Operator).unwrap();
+        operator.require_auth();
+        new_operator.require_auth();
+        env.storage().instance().set(&Key::Operator, &new_operator);
+    }
+
+    pub fn operator(env: Env) -> Address {
+        env.storage().instance().get(&Key::Operator).unwrap()
+    }
+
+    pub fn tokens(env: Env) -> Vec<Address> {
+        env.storage().instance().get(&Key::Tokens).unwrap()
     }
 
     /// Create a deposit id for `owner`. Anyone can register for themselves;
@@ -101,6 +123,10 @@ impl DepositHub {
         if amount <= 0 {
             return Err(Error::BadAmount);
         }
+        let tokens: Vec<Address> = env.storage().instance().get(&Key::Tokens).unwrap();
+        if !tokens.contains(&token) {
+            return Err(Error::TokenNotAllowed);
+        }
         if !env.storage().persistent().has(&Key::Owner(id)) {
             return Err(Error::UnknownId);
         }
@@ -114,11 +140,19 @@ impl DepositHub {
             return Err(Error::NotBacked);
         }
         env.storage().persistent().set(&seen, &true);
-        env.storage().persistent().set(&Key::Owed(token.clone()), &owed);
+        env.storage()
+            .persistent()
+            .set(&Key::Owed(token.clone()), &owed);
         let bk = Key::Bal(id, token.clone());
         let bal: i128 = env.storage().persistent().get(&bk).unwrap_or(0);
         env.storage().persistent().set(&bk, &(bal + amount));
-        Credited { id, token, amount, ref_id }.publish(&env);
+        Credited {
+            id,
+            token,
+            amount,
+            ref_id,
+        }
+        .publish(&env);
         Ok(())
     }
 
@@ -149,12 +183,21 @@ impl DepositHub {
         let owed: i128 = env.storage().persistent().get(&ok).unwrap_or(0);
         env.storage().persistent().set(&ok, &(owed - amount));
         token::Client::new(&env, &token).transfer(&env.current_contract_address(), &to, &amount);
-        Withdrawn { id, token, amount, to }.publish(&env);
+        Withdrawn {
+            id,
+            token,
+            amount,
+            to,
+        }
+        .publish(&env);
         Ok(())
     }
 
     pub fn balance(env: Env, id: u64, token: Address) -> i128 {
-        env.storage().persistent().get(&Key::Bal(id, token)).unwrap_or(0)
+        env.storage()
+            .persistent()
+            .get(&Key::Bal(id, token))
+            .unwrap_or(0)
     }
 
     pub fn owner(env: Env, id: u64) -> Option<Address> {
@@ -163,7 +206,10 @@ impl DepositHub {
 
     /// Total credited to users and not yet withdrawn.
     pub fn owed(env: Env, token: Address) -> i128 {
-        env.storage().persistent().get(&Key::Owed(token)).unwrap_or(0)
+        env.storage()
+            .persistent()
+            .get(&Key::Owed(token))
+            .unwrap_or(0)
     }
 
     /// What the hub actually holds. `held >= owed` always.

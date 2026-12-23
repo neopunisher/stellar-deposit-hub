@@ -24,7 +24,7 @@ await send(operator, Operation.uploadContractWasm({ wasm }));
 const dep = await send(operator, Operation.createCustomContract({
   address: new Address(operator.publicKey()), wasmHash: hash(wasm),
   salt: Buffer.from(hash(Buffer.from(String(Date.now())))),
-  constructorArgs: [addr(operator.publicKey())],
+  constructorArgs: [addr(operator.publicKey()), xdr.ScVal.scvVec([addr(native)])],
 }));
 const hub = Address.fromScVal(dep.result.returnValue).toString();
 log('hub contract      ', hub, '\ndeploy tx         ', dep.hash);

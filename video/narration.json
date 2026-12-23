@@ -5,11 +5,11 @@
  },
  {
   "frame": "02-what.png",
-  "text": "Protocol 30 added muxed contract addresses, a contract id plus a sixty-four-bit number. Anyone can pay a user's address with a normal token transfer, and the funds land on the hub itself, so there is nothing to sweep. An indexer reads the transfer events and credits each user on the contract. The contract rejects a reused reference id, and never credits more than it actually holds."
+  "text": "Protocol 30 added muxed contract addresses, a contract id plus a sixty-four-bit number. Anyone can pay a user's address with a normal token transfer, and the funds land on the hub itself, so there is nothing to sweep. An indexer reads the transfer events and credits each user on the contract. The contract rejects a reused reference id, only credits tokens fixed at deploy, and never credits more than it actually holds. The operator role can be handed over."
  },
  {
   "frame": "03-tests.png",
-  "text": "These are the eight contract tests: duplicate credits, over-crediting, unknown users, and withdrawals that need the owner's signature."
+  "text": "These are the ten contract tests: duplicate credits, over-crediting, tokens that aren't on the list, handing over the operator role, unknown users, and withdrawals that need the owner's signature."
  },
  {
   "frame": "04-testnet-run.png",

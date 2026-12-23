@@ -1,9 +1,10 @@
 #![cfg(test)]
+extern crate std;
 use super::*;
 use soroban_sdk::{
     testutils::Address as _,
     token::{StellarAssetClient, TokenClient},
-    Address, BytesN, Env,
+    vec, Address, BytesN, Env,
 };
 
 struct T {
@@ -14,6 +15,7 @@ struct T {
     sac: StellarAssetClient<'static>,
     tok: TokenClient<'static>,
     alice: Address,
+    operator: Address,
 }
 
 fn setup() -> T {
@@ -23,12 +25,21 @@ fn setup() -> T {
     let issuer = Address::generate(&env);
     let sac_contract = env.register_stellar_asset_contract_v2(issuer);
     let token = sac_contract.address();
-    let hub_addr = env.register(DepositHub, (operator,));
+    let hub_addr = env.register(DepositHub, (operator.clone(), vec![&env, token.clone()]));
     let hub = DepositHubClient::new(&env, &hub_addr);
     let sac = StellarAssetClient::new(&env, &token);
     let tok = TokenClient::new(&env, &token);
     let alice = Address::generate(&env);
-    T { env, hub, hub_addr, token, sac, tok, alice }
+    T {
+        env,
+        hub,
+        hub_addr,
+        token,
+        sac,
+        tok,
+        alice,
+        operator,
+    }
 }
 
 fn r(env: &Env, n: u8) -> BytesN<32> {
@@ -89,9 +100,15 @@ fn cannot_credit_more_than_held() {
 fn unknown_id_and_bad_amount_rejected() {
     let t = setup();
     t.sac.mint(&t.hub_addr, &500);
-    assert_eq!(t.hub.try_credit(&7, &t.token, &1, &r(&t.env, 1)), Err(Ok(Error::UnknownId)));
+    assert_eq!(
+        t.hub.try_credit(&7, &t.token, &1, &r(&t.env, 1)),
+        Err(Ok(Error::UnknownId))
+    );
     let id = t.hub.register(&t.alice);
-    assert_eq!(t.hub.try_credit(&id, &t.token, &0, &r(&t.env, 1)), Err(Ok(Error::BadAmount)));
+    assert_eq!(
+        t.hub.try_credit(&id, &t.token, &0, &r(&t.env, 1)),
+        Err(Ok(Error::BadAmount))
+    );
 }
 
 #[test]
@@ -135,7 +152,10 @@ fn withdraw_and_credit_need_the_right_signatures() {
     // Drop every mocked authorization: nobody has signed anything now.
     t.env.set_auths(&[]);
     assert!(t.hub.try_withdraw(&id, &t.token, &100, &dest).is_err());
-    assert!(t.hub.try_credit(&id, &t.token, &100, &r(&t.env, 2)).is_err());
+    assert!(t
+        .hub
+        .try_credit(&id, &t.token, &100, &r(&t.env, 2))
+        .is_err());
     assert!(t.hub.try_register(&dest).is_err());
     assert_eq!(t.hub.balance(&id, &t.token), 500);
     assert_eq!(t.tok.balance(&dest), 0);
@@ -144,4 +164,41 @@ fn withdraw_and_credit_need_the_right_signatures() {
     t.env.mock_all_auths();
     t.hub.withdraw(&id, &t.token, &100, &dest);
     assert_eq!(t.tok.balance(&dest), 100);
+}
+
+#[test]
+fn only_allowlisted_tokens_can_be_credited() {
+    let t = setup();
+    let id = t.hub.register(&t.alice);
+    let other = Address::generate(&t.env);
+    assert_eq!(
+        t.hub.try_credit(&id, &other, &1, &r(&t.env, 1)),
+        Err(Ok(Error::TokenNotAllowed))
+    );
+    assert_eq!(t.hub.tokens(), vec![&t.env, t.token.clone()]);
+}
+
+#[test]
+fn operator_can_be_rotated_and_the_new_one_signs_credits() {
+    let t = setup();
+    let id = t.hub.register(&t.alice);
+    t.sac.mint(&t.hub_addr, &1_000);
+    let new_op = Address::generate(&t.env);
+
+    // Without any signature the rotation is refused.
+    t.env.set_auths(&[]);
+    assert!(t.hub.try_rotate_operator(&new_op).is_err());
+    assert_eq!(t.hub.operator(), t.operator);
+
+    // Rotation needs both the current and the new operator to sign.
+    t.env.mock_all_auths();
+    t.hub.rotate_operator(&new_op);
+    let signers: std::vec::Vec<Address> = t.env.auths().iter().map(|(a, _)| a.clone()).collect();
+    assert!(signers.contains(&t.operator) && signers.contains(&new_op));
+    assert_eq!(t.hub.operator(), new_op);
+
+    // From now on credits are authorized by the new operator, not the old one.
+    t.hub.credit(&id, &t.token, &100, &r(&t.env, 7));
+    let signers: std::vec::Vec<Address> = t.env.auths().iter().map(|(a, _)| a.clone()).collect();
+    assert_eq!(signers, std::vec![new_op]);
 }

@@ -19,21 +19,21 @@ Exchanges, payroll and invoicing apps, wallets with custodial sub-accounts, and 
 
 ## What works (verified on testnet)
 
-- `contracts/deposit-hub`: `register`, `credit` (operator), `withdraw` (owner), views `balance`, `owner`, `owed`, `held`. 8 unit tests.
+- `contracts/deposit-hub`: `register`, `credit` (operator), `withdraw` (owner), `rotate_operator` (current and new operator both sign), views `balance`, `owner`, `owed`, `held`, `operator`, `tokens`. The constructor fixes the list of tokens that can be credited. 10 unit tests.
 - `demo/lib.mjs`: builds `W...` addresses and scans token events sent to a hub (`getEvents` with a topic filter).
 - `demo/indexer.mjs`: credits new deposits (one-shot or `--loop`), resumes from a per-hub cursor file, and only moves the cursor forward once every deposit in the scan was credited or permanently rejected, so a failed credit is retried. Malformed events from other contracts are skipped, and an optional `TOKENS` allowlist limits which tokens it credits.
 - `demo/demo.mjs`: end-to-end run on testnet.
 
-### Testnet proof (run of 2026-12-21)
+### Testnet proof (run of 2026-12-23)
 
 | Item | Value |
 | --- | --- |
-| Hub contract | `CAMFUSNZNVYZCHRTA75UKDMF24IBK5RYS7FNVFVFB5466AVWAYLGLSE2` |
-| Deploy tx | `6426446044e535dcdb326d540024b4710f4f6169b53d13f6fd72cf392cc3c553` |
-| 30 XLM to user 1's `W...` address | `b45fc5cd4d5d6170e4fdb06ff1459cf25bfeb1e0c1de09fa61ba9e557049a11d` |
-| 12 XLM to user 2's `W...` address | `5fc705c13b0a9a7693cfb0397f1186eb1f548c8fb5f7df9f0bea84d8a26e4f89` |
-| 5 XLM to user 1's `W...` address | `532d67c3ac46ad34616ade697cd5f5772a7badc9758cf6d6ad23e9aa0ec6d315` |
-| User 1 withdraws 10 XLM | `a00c93c6c2a239aa1748cfcf655082c1216e255bedd17d1cdec87184e224d671` |
+| Hub contract | `CAHVHKXM5YOWMVYDEQV3GEASQZXQBRZCPLWNTBM7WCYKKMFAL6JMN47N` |
+| Deploy tx | `99c255cdfe90e3d0932216123574c2a87c39c26029290388e1c74b6e821eaf1d` |
+| 30 XLM to user 1's `W...` address | `7ddca3dbebfba5d33424d2f90e0476ef52b73af5d176ac0fea2390da214ba07c` |
+| 12 XLM to user 2's `W...` address | `892f6e579c045b88aff693697e04f0cab2801dab80d6e490e180e6cb0b4b6551` |
+| 5 XLM to user 1's `W...` address | `eb288e050761d51102c1eec000e9e8fdeeee288786fca86b9335c7dacac6b96a` |
+| User 1 withdraws 10 XLM | `91d1c9a3a028ef2bb49df0394d062e466c40c040ef48144ad6da11273bef57f2` |
 
 The run shows the hub holding 47 XLM in one balance, the indexer crediting 35 and 12 XLM to users 1 and 2, a re-scan being rejected as already credited, owed = held = 47, and a second user failing to withdraw someone else's balance.
 
@@ -70,5 +70,5 @@ HUB=C... OPERATOR_SECRET=S... node indexer.mjs --from-ledger <n> --loop
 - Credits are one transaction each, posted one after another. There is no TTL extension, so long-idle entries may need restoring.
 - Only deposits that carry a mux id are credited. Plain transfers to the hub address are left unattributed (the indexer reports them).
 - Event history on RPC is limited (about a week), so the indexer must run regularly or start from a known ledger.
-- No operator rotation, pausing or fees yet.
+- Operator rotation and the token allowlist are unit-tested but not shown in the testnet demo. The allowlist is fixed at deploy time, and there is no pausing or fee logic.
 - Unaudited. Testnet only. The demo and the indexer have only been tested with the native XLM token contract. The hub contract itself is token-agnostic (SEP-41); non-native tokens emit a three-topic transfer event, which the indexer's filter includes but which has not been tested.
