@@ -1,3 +1,5 @@
+<p align="center"><img src=".github/banner.png" alt="stellar-deposit-hub" width="100%"></p>
+
 # deposit-hub: one contract, unlimited deposit addresses
 
 Give every customer their own Stellar deposit address without creating an account, a trustline or a sweep job for each of them.
